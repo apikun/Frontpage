@@ -3,7 +3,7 @@
 //! links, images (incl. animated GIFs), tables, lists, background colors and
 //! images, text formatting, marquees and counters.
 
-use egui::{Align as EguiAlign, Color32, FontFamily, FontId, Layout, Rect, Sense, Vec2};
+use egui::{Align as EguiAlign, Color32, FontFamily, FontId, Layout, Rect, Sense, Stroke, Vec2};
 
 use crate::asset_manager::{TexKey, TextureCache};
 use crate::document::*;
@@ -129,7 +129,8 @@ fn heading_size(level: u8, zoom: f32) -> f32 {
 }
 
 /// The Preview tab.
-pub fn show_preview(ui: &mut egui::Ui, ctx: &egui::Context, doc: &Document, cache: &mut TextureCache, zoom: f32, project_root: Option<&std::path::Path>, page_dir: Option<&std::path::Path>, open_link: &mut Vec<String>) {
+#[allow(clippy::too_many_arguments)]
+pub fn show_preview(ui: &mut egui::Ui, ctx: &egui::Context, doc: &Document, cache: &mut TextureCache, zoom: f32, project_root: Option<&std::path::Path>, page_dir: Option<&std::path::Path>, pending: &[(String, Vec<u8>)], open_link: &mut Vec<String>) {
     let bg = doc
         .bg_color
         .as_deref()
@@ -232,32 +233,42 @@ pub fn show_preview(ui: &mut egui::Ui, ctx: &egui::Context, doc: &Document, cach
                     }
                     Node::Image(img) => {
                         ui.with_layout(align_layout(Align::Center), |ui| {
-                            let (w, h) = match (img.width, img.height) {
-                                (Some(w), Some(h)) => (w as f32, h as f32),
-                                _ => {
-                                    let key = TexKey::File(resolve_or_absolute(&img.src, project_root, page_dir));
-                                    match cache.get(ctx, &key) {
-                                        Some(info) => (info.size.x, info.size.y),
-                                        None => (32.0, 32.0),
+                            let key_opt = resolve_image_key(
+                                &img.src,
+                                project_root,
+                                page_dir,
+                                pending,
+                            );
+                            let info = key_opt.as_ref().and_then(|k| cache.get(ctx, k));
+                            if let Some(inf) = info {
+                                // Size: explicit width/height win; otherwise keep
+                                // the natural aspect ratio.
+                                let (w, h) = match (img.width, img.height) {
+                                    (Some(w), Some(h)) => (w as f32, h as f32),
+                                    (Some(w), None) => {
+                                        (w as f32, w as f32 * inf.size.y / inf.size.x.max(1.0))
                                     }
-                                }
-                            };
-                            let key = TexKey::File(resolve_or_absolute(&img.src, project_root, page_dir));
-                            if let Some(info) = cache.get(ctx, &key) {
-                                let size = Vec2::new(
-                                    w * zoom,
-                                    h * zoom * (info.size.y / info.size.x.max(1.0)).min(10.0),
-                                );
-                                let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+                                    (None, Some(h)) => {
+                                        (h as f32 * inf.size.x / inf.size.y.max(1.0), h as f32)
+                                    }
+                                    _ => (inf.size.x, inf.size.y),
+                                };
+                                let size =
+                                    Vec2::new((w * zoom).max(4.0), (h * zoom).max(4.0));
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(size, Sense::hover());
                                 ui.painter().image(
-                                    info.id,
+                                    inf.id,
                                     rect,
-                                    Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1.0, 1.0)),
+                                    Rect::from_min_size(
+                                        egui::Pos2::ZERO,
+                                        Vec2::new(1.0, 1.0),
+                                    ),
                                     Color32::WHITE,
                                 );
                                 resp.on_hover_text(&img.alt);
                             } else {
-                                ui.label(egui::RichText::new(format!("[image: {}]", img.src)).weak());
+                                missing_image_box(ui, &img.src, &img.alt, zoom);
                             }
                         });
                     }
@@ -403,8 +414,48 @@ fn marquee(ui: &mut egui::Ui, b: &Block, text_color: Color32, zoom: f32, speed: 
     );
 }
 
-fn resolve_or_absolute(src: &str, project_root: Option<&std::path::Path>, page_dir: Option<&std::path::Path>) -> std::path::PathBuf {
-    resolve_path(src, project_root, page_dir).unwrap_or_else(|| std::path::PathBuf::from(src))
+/// Resolve an image source to a texture key, preferring assets that only
+/// exist in memory (pending) so freshly inserted images render before the
+/// page is saved.
+pub fn resolve_image_key(
+    src: &str,
+    project_root: Option<&std::path::Path>,
+    page_dir: Option<&std::path::Path>,
+    pending: &[(String, Vec<u8>)],
+) -> Option<TexKey> {
+    for (rel, bytes) in pending {
+        if rel == src {
+            let name = src.rsplit('/').next().unwrap_or(src).to_owned();
+            return Some(TexKey::Bytes(std::sync::Arc::new(bytes.clone()), name));
+        }
+    }
+    resolve_path(src, project_root, page_dir).map(TexKey::File)
+}
+
+/// Placeholder shown when an image file cannot be found at all.
+pub fn missing_image_box(ui: &mut egui::Ui, src: &str, alt: &str, zoom: f32) {
+    let w = (150.0 * zoom).max(60.0);
+    let h = (54.0 * zoom).max(30.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 2.0, Color32::from_rgb(250, 247, 238));
+    painter.rect_stroke(rect, 2.0, Stroke::new(1.0_f32, Color32::from_rgb(196, 148, 58)));
+    let name = src.rsplit('/').next().unwrap_or(src);
+    painter.text(
+        egui::pos2(rect.center().x, rect.center().y - 8.0 * zoom),
+        egui::Align2::CENTER_CENTER,
+        "missing image",
+        FontId::new(11.0 * zoom.max(0.6), FontFamily::Proportional),
+        Color32::from_rgb(150, 108, 30),
+    );
+    painter.text(
+        egui::pos2(rect.center().x, rect.center().y + 9.0 * zoom),
+        egui::Align2::CENTER_CENTER,
+        name,
+        FontId::new(10.0 * zoom.max(0.6), FontFamily::Proportional),
+        Color32::from_rgb(130, 130, 140),
+    );
+    resp.on_hover_text(format!("{}\n{}", alt, src));
 }
 
 pub fn resolve_path(

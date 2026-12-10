@@ -207,12 +207,19 @@ fn ok_cancel(ui: &mut egui::Ui, ok_label: &str) -> (bool, bool) {
     let mut ok = false;
     let mut cancel = false;
     ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        if ui.add(egui::Button::new(ok_label).min_size(Vec2::new(80.0, 0.0))).clicked() {
-            ok = true;
-        }
-        if ui.button("Cancel").clicked() {
+    ui.separator();
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if ui
+            .add(egui::Button::new("Cancel").min_size(Vec2::new(80.0, 24.0)))
+            .clicked()
+        {
             cancel = true;
+        }
+        if ui
+            .add(egui::Button::new(ok_label).min_size(Vec2::new(80.0, 24.0)))
+            .clicked()
+        {
+            ok = true;
         }
     });
     (ok, cancel)
@@ -225,14 +232,19 @@ pub fn show(ctx: &egui::Context, app: &mut App) {
     };
     let mut open = true;
     let width = dialog.width();
-    egui::Window::new(dialog.title())
+    // center the dialog over the window (like a classic modal)
+    let scr = ctx.screen_rect();
+    let pos = egui::pos2(scr.center().x - width * 0.5, (scr.height() * 0.22).max(40.0));
+    egui::Window::new(RichText::new(dialog.title()).strong())
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .default_width(width)
-        .default_pos(egui::pos2(240.0, 120.0))
+        .default_pos(pos)
         .show(ctx, |ui| draw(ui, app, &mut dialog));
-    if open {
+    // Escape closes/cancels the dialog
+    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    if open && !esc {
         app.dialog = Some(dialog);
     }
 }
@@ -462,7 +474,7 @@ fn draw(ui: &mut egui::Ui, app: &mut App, dialog: &mut Dialog) {
             ui.vertical_centered(|ui| {
                 ui.add_space(6.0);
                 ui.label(RichText::new("FrontPage 2003 Reborn").heading().strong());
-                ui.label("Version 1.0.0");
+                ui.label("Version 1.1.0");
                 ui.add_space(6.0);
                 ui.label("A complete native Rust website editor inspired by");
                 ui.label("Microsoft FrontPage 2003 on Windows XP.");
@@ -521,39 +533,77 @@ fn draw(ui: &mut egui::Ui, app: &mut App, dialog: &mut Dialog) {
             }
         }
         Dialog::Confirm { message, action } => {
-            ui.label(message.clone());
-            ui.add_space(6.0);
+            ui.label(RichText::new(message.clone()).strong());
+            ui.add_space(8.0);
             let action = action.clone();
-            ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 match action {
                     ConfirmAction::ClosePage(_) => {
-                        if ui.button("Save").clicked() {
-                            app.confirm_close(true, &action);
+                        if ui
+                            .add(egui::Button::new("Cancel").min_size(Vec2::new(80.0, 24.0)))
+                            .clicked()
+                        {
+                            app.dialog = None;
                         }
-                        if ui.button("Don't Save").clicked() {
+                        if ui
+                            .add(
+                                egui::Button::new("Don't Save")
+                                    .min_size(Vec2::new(80.0, 24.0)),
+                            )
+                            .clicked()
+                        {
                             app.confirm_close(false, &action);
                         }
-                        if ui.button("Cancel").clicked() {
-                            app.dialog = None;
+                        if ui
+                            .add(
+                                egui::Button::new("Save").min_size(Vec2::new(80.0, 24.0)),
+                            )
+                            .clicked()
+                        {
+                            app.confirm_close(true, &action);
                         }
                     }
                     ConfirmAction::Exit => {
-                        if ui.button("Save All & Exit").clicked() {
-                            app.confirm_exit(true);
+                        if ui
+                            .add(egui::Button::new("Cancel").min_size(Vec2::new(80.0, 24.0)))
+                            .clicked()
+                        {
+                            app.dialog = None;
                         }
-                        if ui.button("Exit without saving").clicked() {
+                        if ui
+                            .add(
+                                egui::Button::new("Exit without saving")
+                                    .min_size(Vec2::new(120.0, 24.0)),
+                            )
+                            .clicked()
+                        {
                             app.confirm_exit(false);
                         }
-                        if ui.button("Cancel").clicked() {
-                            app.dialog = None;
+                        if ui
+                            .add(
+                                egui::Button::new("Save All & Exit")
+                                    .min_size(Vec2::new(110.0, 24.0)),
+                            )
+                            .clicked()
+                        {
+                            app.confirm_exit(true);
                         }
                     }
                     _ => {
-                        if ui.button("Yes, delete it").clicked() {
-                            app.confirm_delete(&action);
-                        }
-                        if ui.button("Cancel").clicked() {
+                        if ui
+                            .add(egui::Button::new("Cancel").min_size(Vec2::new(80.0, 24.0)))
+                            .clicked()
+                        {
                             app.dialog = None;
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new("Yes, delete it")
+                                    .min_size(Vec2::new(100.0, 24.0)),
+                            )
+                            .clicked()
+                        {
+                            app.confirm_delete(&action);
                         }
                     }
                 }

@@ -91,6 +91,25 @@ FrontPage 2003 Reborn lets you create authentic 1990s / early-2000s style websit
 
 ---
 
+## Changelog
+
+### 1.1.0 — Polish release (UI patterns modeled after the open-source KompoZer/Nvu editors)
+- Images inserted from the gallery render immediately, before the page is saved (pending assets are drawn from memory)
+- Fixed images with an explicit width/height rendering squished in Preview
+- Missing image files show a clear "missing image" placeholder in Design and Preview instead of raw text
+- Design view draws a real white page canvas (or the page background color)
+- Flat, full-width menu items like native menus (previously raised buttons)
+- B/I/U toolbar buttons show the toggled state at the text selection
+- Status bar shows a KompoZer-style element path (e.g. `body › table › cell 2,3`) instead of "element 9"
+- Input fields are white XP-style (previously black); side panels and tab bar get proper light fills
+- Dialogs open centered, close with Escape, right-aligned buttons, bold confirm messages
+- Zoom presets (50–200%) combo in the toolbar; icons on the Design/Code/Split/Preview tabs
+- Framed gallery preview; a Save All toolbar button appears when any page has unsaved changes
+
+### 1.0.0 — Initial release
+
+---
+
 ## Building
 
 ### Requirements

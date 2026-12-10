@@ -150,12 +150,18 @@ pub fn gallery_pane(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut App) {
             let key = TexKey::Gallery(idx);
             if let Some(info) = app.cache.get(ctx, &key) {
                 let mut size = info.size;
-                let scale = ((ui.available_width() - 12.0) / size.x.max(1.0)).min(1.0);
+                let scale = ((ui.available_width() - 28.0) / size.x.max(1.0)).min(1.0);
                 size *= scale;
-                ui.add(
-                    egui::Image::new(egui::load::SizedTexture::new(info.id, size))
-                        .max_size(Vec2::new(280.0, 180.0)),
-                );
+                egui::Frame::default()
+                    .fill(egui::Color32::WHITE)
+                    .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(150, 160, 185)))
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::Image::new(egui::load::SizedTexture::new(info.id, size))
+                                .max_size(Vec2::new(280.0, 180.0)),
+                        );
+                    });
                 ui.weak(format!(
                     "{}x{} px  {}  {}  {}",
                     info.size.x as u32,

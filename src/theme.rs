@@ -122,7 +122,10 @@ pub fn apply(ctx: &egui::Context, theme: XpTheme) {
         v.override_text_color = Some(p.text);
         v.window_fill = p.window_bg;
         v.panel_fill = p.panel_bg;
-        v.extreme_bg_color = p.editor_bg;
+        // Input fields (TextEdit backgrounds) and the eframe clear color stay
+        // white, like classic XP forms. The Code view paints its own dark
+        // background explicitly and is unaffected.
+        v.extreme_bg_color = Color32::from_rgb(255, 255, 255);
         v.faint_bg_color = Color32::from_rgb(246, 248, 252);
         v.window_rounding = Rounding::same(0.0);
         v.menu_rounding = Rounding::same(0.0);

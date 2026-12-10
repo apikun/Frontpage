@@ -68,6 +68,7 @@ struct DC<'a> {
     out: &'a mut EditorOut,
     project_root: Option<std::path::PathBuf>,
     page_dir: Option<std::path::PathBuf>,
+    pending: &'a [(String, Vec<u8>)],
     text_color: Color32,
     link_color: Color32,
     doc_for_undo: &'a Document,
@@ -113,6 +114,7 @@ pub fn show_design(
     out: &mut EditorOut,
     project_root: Option<std::path::PathBuf>,
     page_dir: Option<std::path::PathBuf>,
+    pending: &[(String, Vec<u8>)],
 ) {
     let text_color = doc
         .text_color
@@ -124,6 +126,14 @@ pub fn show_design(
         .as_deref()
         .and_then(theme::hex_to_color32)
         .unwrap_or(Color32::from_rgb(0, 0, 238));
+
+    // the page canvas: white (or the page background color) like a real page
+    let canvas_bg = doc
+        .bg_color
+        .as_deref()
+        .and_then(theme::hex_to_color32)
+        .unwrap_or(Color32::WHITE);
+    ui.painter().rect_filled(ui.max_rect(), 0.0, canvas_bg);
 
     // tile background image if set
     if let Some(img) = doc.bg_image.clone() {
@@ -164,6 +174,7 @@ pub fn show_design(
         out,
         project_root,
         page_dir,
+        pending,
         text_color,
         link_color,
         doc_for_undo: &frame_undo_source,
@@ -546,42 +557,37 @@ fn char_range(cr: &CursorRange) -> (usize, usize) {
 fn render_image(ui: &mut egui::Ui, dc: &mut DC, img: &mut ImageNode, i: usize) {
     let is_selected = dc.sel.node == i;
     let image_mode = dc.sel.image_mode;
-    let key = match resolve_path(&img.src, dc.project_root.as_deref(), dc.page_dir.as_deref()) {
-        Some(p) => TexKey::File(p),
-        None => TexKey::Gallery(usize::MAX),
-    };
-    let info = dc.cache.get(dc.ctx, &key);
+    let key_opt = crate::preview::resolve_image_key(
+        &img.src,
+        dc.project_root.as_deref(),
+        dc.page_dir.as_deref(),
+        dc.pending,
+    );
+    let info = key_opt.as_ref().and_then(|k| dc.cache.get(dc.ctx, k));
     let (nat_w, nat_h) = match &info {
         Some(inf) => (inf.size.x, inf.size.y),
-        None => (32.0, 32.0),
+        None => (120.0, 80.0),
     };
-    let w = img.width.map(|v| v as f32).unwrap_or(nat_w) * dc.zoom;
-    let h = img.height.map(|v| v as f32).unwrap_or(nat_h) * dc.zoom;
 
     ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-        let (rect, resp) =
-            ui.allocate_exact_size(Vec2::new(w.max(8.0), h.max(8.0)), Sense::click());
-        if let Some(inf) = &info {
-            ui.painter().image(
-                inf.id,
-                rect,
-                Rect::from_min_size(Pos2::ZERO, Vec2::new(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        } else {
-            ui.painter()
-                .rect_filled(rect, 0.0, Color32::from_rgb(232, 234, 244));
-            ui.painter()
-                .rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::GRAY));
-            ui.painter().text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                "image?",
-                FontId::proportional(11.0),
-                Color32::GRAY,
-            );
+        match &info {
+            Some(inf) => {
+                let w = img.width.map(|v| v as f32).unwrap_or(inf.size.x) * dc.zoom;
+                let h = img.height.map(|v| v as f32).unwrap_or(inf.size.y) * dc.zoom;
+                let (rect, resp) = ui
+                    .allocate_exact_size(Vec2::new(w.max(8.0), h.max(8.0)), Sense::click());
+                ui.painter().image(
+                    inf.id,
+                    rect,
+                    Rect::from_min_size(Pos2::ZERO, Vec2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                resp.on_hover_text(format!("{} ({})", img.alt, img.src));
+            }
+            None => {
+                crate::preview::missing_image_box(ui, &img.src, &img.alt, dc.zoom);
+            }
         }
-        resp.on_hover_text(format!("{} ({})", img.alt, img.src));
     });
 
     // selection interaction uses the area we just laid out

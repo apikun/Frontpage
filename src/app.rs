@@ -2260,6 +2260,16 @@ impl App {
         }
     }
 
+    /// (bold, italic, underline) state at the selection, so the B/I/U
+    /// toolbar buttons can render as toggled.
+    pub fn char_fmt_active(&self) -> (bool, bool, bool) {
+        let ctx = current_ctx();
+        self.page()
+            .and_then(|p| first_char_fmt(&ctx, p))
+            .map(|f| (f.bold, f.italic, f.underline))
+            .unwrap_or((false, false, false))
+    }
+
     // ------------------------------------------------------------- link handling
 
     pub fn handle_link(&mut self, url: &str) {
@@ -2417,6 +2427,7 @@ impl eframe::App for App {
         self.handle_close_request(ctx);
         self.autosave_tick();
 
+        let pal = theme::palette(self.theme());
         crate::toolbar::menu_bar(ctx, self);
         crate::toolbar::toolbars(ctx, self);
 
@@ -2425,7 +2436,11 @@ impl eframe::App for App {
                 .resizable(true)
                 .default_width(190.0)
                 .min_width(120.0)
-                .frame(egui::Frame::none().inner_margin(egui::Margin::same(6.0)))
+                .frame(
+                    egui::Frame::none()
+                        .fill(pal.panel_bg)
+                        .inner_margin(egui::Margin::same(6.0)),
+                )
                 .show(ctx, |ui| {
                     file_manager::folder_list_pane(ui, ctx, self);
                 });
@@ -2436,7 +2451,11 @@ impl eframe::App for App {
                 .resizable(true)
                 .default_width(320.0)
                 .min_width(220.0)
-                .frame(egui::Frame::none().inner_margin(egui::Margin::same(6.0)))
+                .frame(
+                    egui::Frame::none()
+                        .fill(pal.panel_bg)
+                        .inner_margin(egui::Margin::same(6.0)),
+                )
                 .show(ctx, |ui| {
                     task_pane(ui, ctx, self);
                 });
@@ -2453,7 +2472,11 @@ impl eframe::App for App {
 
         egui::TopBottomPanel::bottom("view_tabs_bar")
             .exact_height(26.0)
-            .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(4.0, 2.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(pal.panel_bg)
+                    .inner_margin(egui::Margin::symmetric(4.0, 2.0)),
+            )
             .show(ctx, |ui| {
                 crate::toolbar::view_tabs(ui, self);
             });
@@ -2661,7 +2684,11 @@ fn status_bar(ui: &mut egui::Ui, app: &mut App) {
             if !app.cursor_info.is_empty() {
                 ui.label(RichText::new(app.cursor_info.clone()).small());
             } else if page.sel.node != usize::MAX {
-                ui.label(RichText::new(format!("element {}", page.sel.node + 1)).small());
+                ui.label(
+                    RichText::new(element_path(page))
+                        .small()
+                        .color(p.accent),
+                );
             } else {
                 ui.label(RichText::new("ready").small().color(p.weak_text));
             }
@@ -2689,6 +2716,46 @@ fn mode_label(mode: ViewMode) -> &'static str {
         ViewMode::Split => "Split",
         ViewMode::Preview => "Preview",
     }
+}
+
+/// KompoZer-style element path for the status bar, e.g.
+/// `body › table › cell 2,3` or `body › image "btn_email.gif"`.
+fn element_path(page: &Page) -> String {
+    let node = match page.doc.nodes.get(page.sel.node) {
+        Some(n) => n,
+        None => return "ready".to_owned(),
+    };
+    let path = match node {
+        Node::Block(b) => match b.kind {
+            BlockKind::Heading(level) => format!("body \u{203A} heading {}", level),
+            BlockKind::Marquee(_) => "body \u{203A} marquee".to_owned(),
+            BlockKind::Paragraph => "body \u{203A} paragraph".to_owned(),
+        },
+        Node::Image(img) => {
+            let name = img.src.rsplit('/').next().unwrap_or(&img.src);
+            format!("body \u{203A} image \u{201C}{}\u{201D}", name)
+        }
+        Node::List { ordered, .. } => {
+            let li = page.sel.list_item.map(|i| i + 1).unwrap_or(1);
+            format!(
+                "body \u{203A} {} list \u{203A} item {}",
+                if *ordered { "numbered" } else { "bulleted" },
+                li
+            )
+        }
+        Node::Table(_) => {
+            let (r, c) = page.sel.cell.unwrap_or((0, 0));
+            format!("body \u{203A} table \u{203A} cell {},{}", r + 1, c + 1)
+        }
+        Node::Rule => "body \u{203A} horizontal rule".to_owned(),
+        Node::Counter(_) => "body \u{203A} visitor counter".to_owned(),
+    };
+    if page.sel.edit {
+        if let Some((a, _)) = page.sel.char_range {
+            return format!("{} \u{203A} char {}", path, a);
+        }
+    }
+    path
 }
 
 fn central_area(ui: &mut egui::Ui, ctx: &Context, app: &mut App) {
@@ -2785,6 +2852,7 @@ fn central_area(ui: &mut egui::Ui, ctx: &Context, app: &mut App) {
                             &mut out,
                             project_root.clone(),
                             page_dir.clone(),
+                            &page.pending,
                         );
                     });
             }
@@ -2826,6 +2894,7 @@ fn central_area(ui: &mut egui::Ui, ctx: &Context, app: &mut App) {
                                 &mut out,
                                 project_root.clone(),
                                 page_dir.clone(),
+                                &page.pending,
                             );
                         });
                     egui::Frame::default()
@@ -2863,6 +2932,7 @@ fn central_area(ui: &mut egui::Ui, ctx: &Context, app: &mut App) {
                             zoom,
                             project_root.as_deref(),
                             page_dir.as_deref(),
+                            &page.pending,
                             &mut links,
                         );
                         if let Some(link) = links.pop() {

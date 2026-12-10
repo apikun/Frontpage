@@ -138,6 +138,9 @@ pub fn is_svg(name: &str) -> bool {
 pub enum TexKey {
     File(PathBuf),
     Gallery(usize),
+    /// Raw bytes of an image not yet written to disk (a pending page asset,
+    /// e.g. a GIF just dropped from the gallery before the first save).
+    Bytes(std::sync::Arc<Vec<u8>>, String),
 }
 
 pub enum TexState {
@@ -229,6 +232,7 @@ impl TextureCache {
         let data: Option<Vec<u8>> = match key {
             TexKey::File(p) => std::fs::read(p).ok(),
             TexKey::Gallery(i) => assets::gallery_assets().get(*i).map(|a| a.bytes.to_vec()),
+            TexKey::Bytes(b, _) => Some(b.as_ref().clone()),
         };
         let data = data?;
 
@@ -238,6 +242,7 @@ impl TextureCache {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default(),
             TexKey::Gallery(i) => assets::gallery_assets().get(*i).map(|a| a.name.clone()).unwrap_or_default(),
+            TexKey::Bytes(_, n) => n.clone(),
         };
 
         // SVG: placeholder
