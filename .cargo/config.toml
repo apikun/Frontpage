@@ -1,0 +1,6 @@
+# Cross-compiling the Windows GNU target from Linux (and any build of that
+# target) uses the mingw-w64 linker, e.g. llvm-mingw's x86_64-w64-mingw32-gcc.
+# On Windows hosts building for x86_64-pc-windows-gnu this is provided by
+# MinGW-w64; MSVC builds do not use this file.
+[target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
